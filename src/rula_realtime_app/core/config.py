@@ -9,8 +9,8 @@ import numpy as np
 
 # === 姿勢辨識後端選擇 ===
 # - "MEDIAPIPE": MediaPipe
-# - "RTMW3D": RTMW3D
-POSE_BACKEND = "RTMW2D"  # choices: "MEDIAPIPE", "RTMW2D", "RTMW3D"
+# - "RTMW2D": RTMPose WholeBody 2D
+POSE_BACKEND = "RTMW2D"  # choices: "MEDIAPIPE", "RTMW2D"
 
 # 一般網路攝影機索引
 WEBCAM_INDEX = 0
@@ -36,7 +36,15 @@ RULA_CONFIG = {
 # 角度計算參數
 TOLERANCE_ANGLE = 5.0        # 容忍角度（度）
 MIN_CONFIDENCE = 0.5         # 最小置信度閾值
-USE_PREVIOUS_FRAME_ON_LOW_CONFIDENCE = False  # 低置信度處理策略
+USE_PREVIOUS_FRAME_ON_LOW_CONFIDENCE = False  # 低置信度處理策略（僅 realtime 舊路徑使用）
+
+# 離線分析整側比較：兩側皆有效且總分相同時，採用哪一側（'Left' / 'Right'）。
+RULA_TIE_BREAK_SIDE = 'Left'
+
+# 骨段長度異常門檻（current / ref 中位數；僅 3D 分析使用）。
+# 採用統一寬鬆範圍，避免身體旋轉、遮擋、短暫抖動造成過度 False Positive。
+BONE_RATIO_LOW  = 0.3
+BONE_RATIO_HIGH = 2.0
 
 # MediaPipe 設定（即時辨識優化）
 MEDIAPIPE_CONFIG = {
@@ -49,8 +57,8 @@ MEDIAPIPE_CONFIG = {
     'min_tracking_confidence': 0.5
 }
 
-# RTMW3D 設定（使用一般網路攝影機）
-RTMW3D_CONFIG = {
+# RTMW2D 設定（使用一般網路攝影機）
+RTMW_CONFIG = {
     'backend': 'onnxruntime',
     'device': 'cuda',         # 若 CUDA 不可用，程式會自動降級為 CPU
     'det_frequency': 1,     # 每 10 幀才跑一次人體偵測，其餘幀用 tracking（大幅提升 FPS）
@@ -152,7 +160,7 @@ BONE_NAME_TO_MP_PAIR: dict[str, tuple[int, int]] = {
 }
 
 # 將 RTMW 索引映射到 MediaPipe Pose 33 索引
-# RULA 核心使用的是 MediaPipe 33 點語意，故 RTMW3D 先轉成相同格式。
+# RULA 核心使用的是 MediaPipe 33 點語意，故 RTMW2D 先轉成相同格式。
 RTMW_TO_MEDIAPIPE = {
     7: RTMW["LEFT_EAR"],
     8: RTMW["RIGHT_EAR"],
@@ -162,7 +170,7 @@ RTMW_TO_MEDIAPIPE = {
     14: RTMW["RIGHT_ELBOW"],
     15: RTMW["LEFT_WRIST"],
     16: RTMW["RIGHT_WRIST"],
-    # 讓 RTMW3D 的手腕角度使用 wrist -> middle_finger1 方向。
+    # 讓 RTMW2D 的手腕角度使用 wrist -> middle_finger1 方向。
     # rula_calculator 的 HAND_C = (INDEX + PINKY) / 2，因此將兩者都映射到 middle_finger1。
     17: RTMW["LEFT_MIDDLE_FINGER1"],
     18: RTMW["RIGHT_MIDDLE_FINGER1"],

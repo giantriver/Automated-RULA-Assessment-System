@@ -280,7 +280,7 @@ def _apply_interp_to_native(native: dict, interp: dict) -> dict:
     backend = str(native.get('backend', '')).upper()
     patched = dict(native)
 
-    if backend in ('RTMW2D', 'RTMW3D'):
+    if backend == 'RTMW2D':
         pts = [list(p) for p in (native.get('keypoints_2d_norm') or [])]
         sc  = list(native.get('scores') or [])
         for j_str, info in interp.items():
@@ -402,13 +402,13 @@ class ResultWindow(QMainWindow):
         row.setSpacing(14)
 
         icon = QLabel('🎬')
-        icon.setFixedSize(44, 44)
+        icon.setFixedSize(52, 52)
         icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         icon.setStyleSheet("""
             QLabel {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                     stop:0 #3b82f6, stop:1 #2563eb);
-                border-radius: 10px; font-size: 20px;
+                border-radius: 12px; font-size: 24px;
             }
         """)
         row.addWidget(icon)
@@ -417,7 +417,7 @@ class ResultWindow(QMainWindow):
         meta = self._results.get('meta', {})
 
         self._header_title_lbl = QLabel()
-        self._header_title_lbl.setFont(QFont('Microsoft JhengHei', 14, QFont.Weight.Bold))
+        self._header_title_lbl.setFont(QFont('Microsoft JhengHei', 18, QFont.Weight.Bold))
         self._header_title_lbl.setStyleSheet('color: #0f172a;')
         text_col.addWidget(self._header_title_lbl)
 
@@ -426,7 +426,7 @@ class ResultWindow(QMainWindow):
         if meta.get('assessor'):    sub_parts.append(meta['assessor'])
         if meta.get('task_name'):   sub_parts.append(meta['task_name'])
         self._header_sub_lbl = QLabel('  |  '.join(sub_parts) if sub_parts else '')
-        self._header_sub_lbl.setStyleSheet('color: #64748b; font-size: 12px;')
+        self._header_sub_lbl.setStyleSheet('color: #64748b; font-size: 15px;')
         text_col.addWidget(self._header_sub_lbl)
 
         row.addLayout(text_col)
@@ -434,14 +434,14 @@ class ResultWindow(QMainWindow):
 
         self._export_btn = QPushButton()
         self._export_btn.setStyleSheet(EMERALD_BTN_STYLE)
-        self._export_btn.setFixedWidth(130)
+        self._export_btn.setFixedWidth(150)
         self._export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._export_btn.clicked.connect(self._export_csv)
         row.addWidget(self._export_btn)
 
         self._close_btn = QPushButton()
         self._close_btn.setStyleSheet(BACK_BTN_STYLE)
-        self._close_btn.setFixedWidth(90)
+        self._close_btn.setFixedWidth(110)
         self._close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._close_btn.clicked.connect(self.close)
         row.addWidget(self._close_btn)
@@ -468,27 +468,27 @@ class ResultWindow(QMainWindow):
         self._frame_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._frame_lbl.setMinimumHeight(340)
         self._frame_lbl.setStyleSheet(
-            'background: #1a1a1a; border-radius: 8px; color: #94a3b8; font-size: 14px;'
+            'background: #1a1a1a; border-radius: 8px; color: #94a3b8; font-size: 17px;'
         )
         fc_layout.addWidget(self._frame_lbl, stretch=1)
 
         skel_row = QHBoxLayout()
         self._skel_cb = QCheckBox()
         self._skel_cb.setChecked(True)
-        self._skel_cb.setStyleSheet('color: #0f172a; font-size: 13px;')
+        self._skel_cb.setStyleSheet('color: #0f172a; font-size: 15px;')
         self._skel_cb.toggled.connect(self._on_skeleton_toggle)
         skel_row.addWidget(self._skel_cb)
 
         # 「顯示補點」只在有補點資料時出現；切換藍色圓圈顯示
         self._interp_cb = QCheckBox()
         self._interp_cb.setChecked(True)
-        self._interp_cb.setStyleSheet('color: #2563eb; font-size: 13px;')
+        self._interp_cb.setStyleSheet('color: #2563eb; font-size: 15px;')
         self._interp_cb.toggled.connect(self._on_interp_toggle)
         self._interp_cb.setVisible(self._has_interp)
         skel_row.addWidget(self._interp_cb)
 
         self._no_video_lbl = QLabel()
-        self._no_video_lbl.setStyleSheet('color: #94a3b8; font-size: 11px;')
+        self._no_video_lbl.setStyleSheet('color: #94a3b8; font-size: 13px;')
         skel_row.addWidget(self._no_video_lbl)
         skel_row.addStretch()
         fc_layout.addLayout(skel_row)
@@ -504,7 +504,7 @@ class ResultWindow(QMainWindow):
         cc.setSpacing(10)
 
         self._ctrl_title_lbl = QLabel()
-        self._ctrl_title_lbl.setFont(QFont('Microsoft JhengHei', 13, QFont.Weight.Bold))
+        self._ctrl_title_lbl.setFont(QFont('Microsoft JhengHei', 16, QFont.Weight.Bold))
         self._ctrl_title_lbl.setStyleSheet('color: #0f172a;')
         cc.addWidget(self._ctrl_title_lbl)
 
@@ -528,10 +528,10 @@ class ResultWindow(QMainWindow):
 
         self._score_badge = QLabel('RULA: —')
         self._score_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._score_badge.setFixedHeight(24)
+        self._score_badge.setFixedHeight(32)
         self._score_badge.setStyleSheet(
-            'background:#e2e8f0; color:#475569; border-radius:10px;'
-            'padding:0 12px; font-size:12px; font-weight:bold;'
+            'background:#e2e8f0; color:#475569; border-radius:12px;'
+            'padding:0 16px; font-size:15px; font-weight:bold;'
         )
         nav_row.addWidget(self._score_badge)
 
@@ -552,14 +552,14 @@ class ResultWindow(QMainWindow):
         self._frame_slider.setValue(0)
         self._frame_slider.setStyleSheet("""
             QSlider::groove:horizontal {
-                height: 4px; background: #e2e8f0; border-radius: 2px;
+                height: 6px; background: #e2e8f0; border-radius: 3px;
             }
             QSlider::handle:horizontal {
-                width: 14px; height: 14px; margin: -5px 0;
-                background: #2563eb; border-radius: 7px;
+                width: 18px; height: 18px; margin: -6px 0;
+                background: #2563eb; border-radius: 9px;
             }
             QSlider::sub-page:horizontal {
-                background: #2563eb; border-radius: 2px;
+                background: #2563eb; border-radius: 3px;
             }
         """)
         self._frame_slider.valueChanged.connect(self._on_slider_changed)
@@ -567,11 +567,11 @@ class ResultWindow(QMainWindow):
 
         info_row = QHBoxLayout()
         self._frame_counter_lbl = QLabel()
-        self._frame_counter_lbl.setStyleSheet('color: #64748b; font-size: 12px;')
+        self._frame_counter_lbl.setStyleSheet('color: #64748b; font-size: 15px;')
         info_row.addWidget(self._frame_counter_lbl)
 
         self._ts_lbl = QLabel()
-        self._ts_lbl.setStyleSheet('color: #64748b; font-size: 12px;')
+        self._ts_lbl.setStyleSheet('color: #64748b; font-size: 15px;')
         info_row.addWidget(self._ts_lbl)
         info_row.addStretch()
         cc.addLayout(info_row)
@@ -605,11 +605,11 @@ class ResultWindow(QMainWindow):
         card.setObjectName('content_card')
         card.setStyleSheet(CONTENT_CARD_STYLE)
         col = QVBoxLayout(card)
-        col.setContentsMargins(14, 12, 14, 12)
-        col.setSpacing(10)
+        col.setContentsMargins(18, 16, 18, 16)
+        col.setSpacing(14)
 
         self._stat_title_lbl = QLabel()
-        self._stat_title_lbl.setFont(QFont('Microsoft JhengHei', 13, QFont.Weight.Bold))
+        self._stat_title_lbl.setFont(QFont('Microsoft JhengHei', 16, QFont.Weight.Bold))
         self._stat_title_lbl.setStyleSheet('color: #0f172a;')
         col.addWidget(self._stat_title_lbl)
 
@@ -618,89 +618,86 @@ class ResultWindow(QMainWindow):
         total = self._results.get('total_frames', 0)
         dur   = total / fps if fps else 0
         analysis_dur = self._results.get('analysis_duration_seconds')
-        valid = sum(1 for r in self._records if isinstance(r.get('best_score'), int))
-        invalid = len(self._records) - valid
-        anom_frames = sum(
-            1 for r in self._records
-            if r.get('joint_anomaly') and not all(r['joint_anomaly'])
-        )
-        anom_text = str(anom_frames) if anom_frames > 0 else '—'
-        analysis_dur_text = '—'
-        if isinstance(analysis_dur, (int, float)):
-            analysis_dur_text = f'{analysis_dur:.1f} s'
-        speed_anomaly_enabled = self._results.get('speed_anomaly_enabled', True)
-        speed_anomaly_text = t('common_on') if speed_anomaly_enabled else t('common_off')
+        frames_with_pose = stats.get('frames_with_pose', 0)
+        valid_frames     = stats.get('valid_frames', 0)
+        invalid_frames   = stats.get('invalid_frames', 0)
+        no_pose_frames   = len(self._records) - frames_with_pose
+        analysis_dur_text = f'{analysis_dur:.1f} s' if isinstance(analysis_dur, (int, float)) else '—'
 
-        # Store value/label pairs so we can update label text on language change
-        # Each entry: (value_str, key, text_color, bg_color)
+        # 第一排：主要統計（恆常顯示）
         self._stat_items = [
-            (str(total),                          'result_stat_total',    '#1e40af', '#dbeafe'),
-            (str(valid),                           'result_stat_valid',    '#065f46', '#d1fae5'),
-            (str(invalid),                         'result_stat_invalid',  '#991b1b', '#fee2e2'),
-            (f'{dur:.1f} s',                       'result_stat_duration', '#6d28d9', '#ede9fe'),
-            (analysis_dur_text,                   'result_stat_analysis_duration', '#0f766e', '#ccfbf1'),
-            (speed_anomaly_text,                   'result_stat_speed_anomaly', '#0f766e', '#ccfbf1'),
-            (str(stats.get('max_score') or '—'),   'result_stat_max',      '#991b1b', '#fee2e2'),
-            (f"{stats.get('avg_score') or '—'}",   'result_stat_avg',      '#92400e', '#fef3c7'),
-            (anom_text,                            'result_stat_anom',     '#7c3aed', '#ede9fe'),
+            (str(valid_frames),                    'result_stat_valid',             '#065f46', '#d1fae5'),
+            (str(invalid_frames),                  'result_stat_kpt_unreliable',    '#92400e', '#fef3c7'),
+            (str(no_pose_frames),                  'result_stat_no_pose',           '#475569', '#f1f5f9'),
+            (f"{round(stats.get('coverage', 0.0) * 100, 1)}%",
+                                                   'result_stat_coverage',          '#065f46', '#d1fae5'),
+            (f'{dur:.1f} s',                       'result_stat_duration',          '#6d28d9', '#ede9fe'),
+            (analysis_dur_text,                    'result_stat_analysis_duration', '#0f766e', '#ccfbf1'),
+            (str(stats.get('max_score') or '—'),   'result_stat_max',               '#991b1b', '#fee2e2'),
+            (f"{stats.get('avg_score') or '—'}",   'result_stat_avg',               '#92400e', '#fef3c7'),
         ]
 
-        # 補點相關統計（僅在開啟補點時加入）
-        interp_summary = self._results.get('interpolation_summary') or {}
-        comparison     = self._results.get('rula_comparison') or {}
+        # 第二排：補點前後比較（僅開啟補點時顯示）
+        self._stat_items_row2 = []
+        comparison = self._results.get('rula_comparison') or {}
         if self._results.get('use_interpolation'):
-            interp_total = interp_summary.get('total_interpolated', 0)
-            rate_pct = round(interp_summary.get('rate', 0.0) * 100, 1)
-            orig_avg   = comparison.get('original_avg')
-            interp_avg = comparison.get('interpolated_avg')
-            delta_avg  = comparison.get('delta_avg')
-            delta_text = ('—' if delta_avg is None
-                          else (f'+{delta_avg}' if delta_avg >= 0 else f'{delta_avg}'))
-            self._stat_items += [
-                (str(interp_total),                'result_stat_interp_count', '#1d4ed8', '#dbeafe'),
-                (f'{rate_pct}%',                   'result_stat_interp_rate',  '#1d4ed8', '#dbeafe'),
-                (f"{orig_avg if orig_avg is not None else '—'}",
-                                                   'result_stat_orig_avg',     '#92400e', '#fef3c7'),
-                (f"{interp_avg if interp_avg is not None else '—'}",
-                                                   'result_stat_interp_avg',   '#1d4ed8', '#dbeafe'),
-                (delta_text,                       'result_stat_interp_delta', '#7c3aed', '#ede9fe'),
+            cov_orig      = comparison.get('coverage_orig', 0.0)
+            cov_interp    = comparison.get('coverage_interp', 0.0)
+            recovered     = comparison.get('recovered_frames', 0)
+            # 新欄位：舊版 JSON 沒有時從既有數據推導
+            # interp_invalid = stats['invalid_frames']（兩者定義相同：有骨架但算不出 RULA 的幀數，補點後）
+            # orig_invalid   = interp_invalid + recovered（補點只會讓幀從 invalid→valid，不會反向）
+            interp_invalid = comparison.get('interp_invalid_frames', invalid_frames)
+            orig_invalid   = comparison.get('orig_invalid_frames',   interp_invalid + recovered)
+            self._stat_items_row2 = [
+                (str(orig_invalid),              'result_stat_kpt_unreliable_orig', '#92400e', '#fef3c7'),
+                (f'{round(cov_orig * 100, 1)}%', 'result_stat_coverage_orig',       '#92400e', '#fef3c7'),
+                (str(recovered),                 'result_stat_recovered',           '#1d4ed8', '#dbeafe'),
             ]
 
-        self._stat_label_widgets = []  # keep refs to label QLabels for retranslation
-        self._speed_anomaly_value_lbl = None
-        stat_row = QHBoxLayout()
-        stat_row.setSpacing(6)
-        for value, _key, tc, bg in self._stat_items:
-            cell = QFrame()
-            cell.setStyleSheet(f'QFrame {{ background:{bg}; border-radius:8px; }}'
-                               'QLabel { background:transparent; }')
-            cell.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            cl = QVBoxLayout(cell)
-            cl.setContentsMargins(8, 6, 8, 6)
-            cl.setSpacing(2)
-            vl = QLabel(value)
-            vl.setFont(QFont('Microsoft JhengHei', 13, QFont.Weight.Bold))
-            vl.setStyleSheet(f'color:{tc};')
-            vl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            ll = QLabel()
-            ll.setStyleSheet(f'color:{tc}; font-size:10px;')
-            ll.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            cl.addWidget(vl)
-            cl.addWidget(ll)
-            stat_row.addWidget(cell)
-            self._stat_label_widgets.append(ll)
-            if _key == 'result_stat_speed_anomaly':
-                self._speed_anomaly_value_lbl = vl
-            # 補點總數格：tooltip 顯示各關節明細（Interpolation Summary）
-            if _key == 'result_stat_interp_count':
-                per_joint = (self._results.get('interpolation_summary') or {}).get('per_joint') or {}
-                if per_joint:
-                    lines = [f'{name}: {cnt}' for name, cnt in per_joint.items()]
-                    tip = t('result_interp_summary_title') + '\n' + '\n'.join(lines)
-                    cell.setToolTip(tip)
-                    vl.setToolTip(tip)
+        def _make_stat_row(items, label_list):
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            for value, _key, tc, bg in items:
+                cell = QFrame()
+                cell.setStyleSheet(f'QFrame {{ background:{bg}; border-radius:10px; }}'
+                                   'QLabel { background:transparent; }')
+                cell.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+                cl = QVBoxLayout(cell)
+                cl.setContentsMargins(10, 9, 10, 9)
+                cl.setSpacing(3)
+                vl = QLabel(value)
+                vl.setFont(QFont('Microsoft JhengHei', 17, QFont.Weight.Bold))
+                vl.setStyleSheet(f'color:{tc};')
+                vl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                ll = QLabel()
+                ll.setStyleSheet(f'color:{tc}; font-size:13px;')
+                ll.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                ll.setWordWrap(True)
+                cl.addWidget(vl)
+                cl.addWidget(ll)
+                row.addWidget(cell)
+                label_list.append(ll)
+            return row
 
-        col.addLayout(stat_row)
+        self._stat_label_widgets = []
+        col.addLayout(_make_stat_row(self._stat_items, self._stat_label_widgets))
+
+        self._stat_label_widgets_row2 = []
+        self._interp_section_lbl = None
+        if self._stat_items_row2:
+            sep = QFrame()
+            sep.setFrameShape(QFrame.Shape.HLine)
+            sep.setStyleSheet('color: #e2e8f0;')
+            col.addWidget(sep)
+
+            self._interp_section_lbl = QLabel()
+            self._interp_section_lbl.setFont(QFont('Microsoft JhengHei', 16, QFont.Weight.Bold))
+            self._interp_section_lbl.setStyleSheet('color: #0f172a;')
+            col.addWidget(self._interp_section_lbl)
+
+            col.addLayout(_make_stat_row(self._stat_items_row2, self._stat_label_widgets_row2))
+
         return card
 
     # ── Chart tabs (Trend / Bar / Pie) ───────────────────────────────────────
@@ -716,7 +713,7 @@ class ResultWindow(QMainWindow):
         self._chart_tabs.setStyleSheet("""
             QTabWidget::pane { border: none; background: transparent; }
             QTabBar::tab {
-                padding: 6px 18px; font-size: 12px; color: #64748b;
+                padding: 8px 22px; font-size: 15px; color: #64748b;
                 background: #f1f5f9; border-radius: 6px; margin-right: 4px;
             }
             QTabBar::tab:selected { background: #2563eb; color: #ffffff; font-weight: bold; }
@@ -739,6 +736,8 @@ class ResultWindow(QMainWindow):
 
         xs = [r['timestamp']  for r in self._records if isinstance(r.get('best_score'), int)]
         ys = [r['best_score'] for r in self._records if isinstance(r.get('best_score'), int)]
+        invalid_ts = [r['timestamp'] for r in self._records
+                      if not isinstance(r.get('best_score'), int)]
 
         self._line_fig, self._line_ax = plt.subplots(figsize=(5.5, 3.2))
         self._line_fig.patch.set_facecolor('#ffffff')
@@ -770,16 +769,28 @@ class ResultWindow(QMainWindow):
                                marker='o', markersize=5, alpha=0.85, picker=6,
                                label=interp_label, zorder=3)
             self._line_ax.fill_between(xs, ys, alpha=0.10, color='#2563eb', zorder=1)
-            self._line_ax.set_ylim(0.5, 7.5)
+            self._line_ax.set_ylim(0, 7.5)
             self._line_ax.set_yticks(range(1, 8))
 
             if use_interp:
-                self._line_ax.legend(loc='upper right', fontsize=8, framealpha=0.85,
+                self._line_ax.legend(loc='lower right', fontsize=10, framealpha=0.85,
                                      ncol=2, handlelength=1.6)
+        else:
+            self._line_ax.set_ylim(0, 7.5)
+            self._line_ax.set_yticks(range(1, 8))
+
+        if invalid_ts:
+            self._line_ax.scatter(
+                invalid_ts, [0.3] * len(invalid_ts),
+                marker='x', c='#94a3b8', s=28, linewidths=1.4,
+                alpha=0.75, zorder=4,
+            )
+            self._line_ax.axhline(y=0.6, color='#e2e8f0', linewidth=0.8,
+                                   linestyle='-', zorder=0)
 
         self._vline = self._line_ax.axvline(x=0, color='#ef4444',
                                              linewidth=1.5, linestyle='--', alpha=0.7)
-        self._line_ax.tick_params(colors='#64748b', labelsize=8)
+        self._line_ax.tick_params(colors='#64748b', labelsize=10)
         for spine in self._line_ax.spines.values():
             spine.set_visible(False)
         self._line_ax.yaxis.grid(True, linestyle='--', alpha=0.4, color='#e2e8f0')
@@ -788,7 +799,7 @@ class ResultWindow(QMainWindow):
         self._line_fig.subplots_adjust(left=0.11, right=0.98, top=0.96, bottom=0.18)
 
         self._line_canvas = FigureCanvas(self._line_fig)
-        self._line_canvas.setFixedHeight(300)
+        self._line_canvas.setFixedHeight(340)
         self._line_canvas.mpl_connect('button_press_event', self._on_chart_click)
         col.addWidget(self._line_canvas)
         return w
@@ -810,7 +821,7 @@ class ResultWindow(QMainWindow):
         self._bar_fig.patch.set_facecolor('#ffffff')
         self._bar_ax.set_facecolor('#ffffff')
         self._bar_ax.bar(labels, values, color=colors, width=0.6, edgecolor='none')
-        self._bar_ax.tick_params(colors='#64748b', labelsize=8)
+        self._bar_ax.tick_params(colors='#64748b', labelsize=10)
         self._bar_ax.yaxis.set_major_locator(mticker.MaxNLocator(integer=True))
         for spine in self._bar_ax.spines.values():
             spine.set_visible(False)
@@ -820,7 +831,7 @@ class ResultWindow(QMainWindow):
         self._bar_fig.subplots_adjust(left=0.11, right=0.98, top=0.96, bottom=0.18)
 
         self._bar_canvas = FigureCanvas(self._bar_fig)
-        self._bar_canvas.setFixedHeight(300)
+        self._bar_canvas.setFixedHeight(340)
         col.addWidget(self._bar_canvas)
         return w
 
@@ -850,11 +861,11 @@ class ResultWindow(QMainWindow):
             wedges, texts, autotexts = self._pie_ax.pie(
                 pie_values, labels=pie_labels, colors=pie_colors,
                 autopct='%1.1f%%', startangle=90,
-                textprops={'fontsize': 9, 'color': '#374151'},
+                textprops={'fontsize': 11, 'color': '#374151'},
                 wedgeprops={'edgecolor': 'white', 'linewidth': 1.5},
             )
             for at in autotexts:
-                at.set_fontsize(8)
+                at.set_fontsize(10)
         else:
             self._pie_ax.text(0.5, 0.5, '—', ha='center', va='center',
                               fontsize=20, color='#94a3b8',
@@ -862,7 +873,7 @@ class ResultWindow(QMainWindow):
         self._pie_fig.subplots_adjust(left=0.06, right=0.96, top=0.96, bottom=0.10)
 
         self._pie_canvas = FigureCanvas(self._pie_fig)
-        self._pie_canvas.setFixedHeight(300)
+        self._pie_canvas.setFixedHeight(340)
         col.addWidget(self._pie_canvas)
         return w
 
@@ -902,11 +913,10 @@ class ResultWindow(QMainWindow):
         self._stat_title_lbl.setText(t('result_stat_title'))
         for lbl, (_val, key, _tc, _bg) in zip(self._stat_label_widgets, self._stat_items):
             lbl.setText(t(key))
-        if self._speed_anomaly_value_lbl is not None:
-            speed_anomaly_enabled = self._results.get('speed_anomaly_enabled', True)
-            self._speed_anomaly_value_lbl.setText(
-                t('common_on') if speed_anomaly_enabled else t('common_off')
-            )
+        if self._interp_section_lbl is not None:
+            self._interp_section_lbl.setText(t('result_interp_section_title'))
+        for lbl, (_val, key, _tc, _bg) in zip(self._stat_label_widgets_row2, self._stat_items_row2):
+            lbl.setText(t(key))
 
         # Chart tab labels
         self._chart_tabs.setTabText(0, t('result_tab_trend'))
@@ -914,15 +924,15 @@ class ResultWindow(QMainWindow):
         self._chart_tabs.setTabText(2, t('result_tab_pie'))
 
         # Update matplotlib axis labels
-        self._line_ax.set_xlabel(t('result_chart_x'), fontsize=9, color='#64748b')
-        self._line_ax.set_ylabel(t('result_chart_y'), fontsize=9, color='#64748b')
+        self._line_ax.set_xlabel(t('result_chart_x'), fontsize=11, color='#64748b')
+        self._line_ax.set_ylabel(t('result_chart_y'), fontsize=11, color='#64748b')
         try:
             self._line_canvas.draw_idle()
         except Exception:
             pass
 
-        self._bar_ax.set_xlabel(t('result_bar_x'), fontsize=9, color='#64748b')
-        self._bar_ax.set_ylabel(t('result_bar_y'), fontsize=9, color='#64748b')
+        self._bar_ax.set_xlabel(t('result_bar_x'), fontsize=11, color='#64748b')
+        self._bar_ax.set_ylabel(t('result_bar_y'), fontsize=11, color='#64748b')
         try:
             self._bar_canvas.draw_idle()
         except Exception:
@@ -957,7 +967,7 @@ class ResultWindow(QMainWindow):
 
             if self._show_skeleton and isinstance(native, dict):
                 backend = str(native.get('backend', self._backend_mode)).upper()
-                if backend in ('RTMW2D', 'RTMW3D'):
+                if backend == 'RTMW2D':
                     keypoints_2d_norm = native.get('keypoints_2d_norm') or []
                     scores = native.get('scores') or []
                     if keypoints_2d_norm and scores:
@@ -978,9 +988,9 @@ class ResultWindow(QMainWindow):
             backend_name = str(native.get('backend', '')).upper() if isinstance(native, dict) else ''
 
             bone_anomaly = rec.get('bone_anomaly') or {}
-            if bone_anomaly and isinstance(native, dict) and backend_name in ('MEDIAPIPE', 'RTMW2D', 'RTMW3D'):
+            if bone_anomaly and isinstance(native, dict) and backend_name in ('MEDIAPIPE', 'RTMW2D'):
                 h_fr, w_fr = frame_rgb.shape[:2]
-                if backend_name in ('RTMW2D', 'RTMW3D'):
+                if backend_name == 'RTMW2D':
                     lms_bone = native.get('keypoints_2d_norm') or []
                     bone_pair_map = BONE_NAME_TO_RTMW_PAIR
                 else:
@@ -1005,10 +1015,10 @@ class ResultWindow(QMainWindow):
             #   low_visibility       → 橘色 X（invalid）
             #   bone_length_abnormal → 黃色 □（invalid，僅 3D；core bone 不會出現）
             #   speed_candidate      → 紅色 △（非 invalid，純速度提示）
-            if isinstance(native, dict) and backend_name in ('MEDIAPIPE', 'RTMW2D', 'RTMW3D') \
+            if isinstance(native, dict) and backend_name in ('MEDIAPIPE', 'RTMW2D') \
                     and (joint_anomaly or joint_anomaly_detail):
                 h_fr, w_fr = frame_rgb.shape[:2]
-                if backend_name in ('RTMW2D', 'RTMW3D'):
+                if backend_name == 'RTMW2D':
                     lms_2d = native.get('keypoints_2d_norm') or []
                     idx_mapper = RTMW_TO_MEDIAPIPE
                 else:
@@ -1079,11 +1089,15 @@ class ResultWindow(QMainWindow):
                     cv2.circle(frame_rgb, (cx, cy), 9, ( 40, 120, 255), 2)  # 藍色圓圈
 
             score = rec.get('best_score')
-            txt   = f"RULA: {score if score is not None else 'NULL'}"
-            cv2.putText(frame_rgb, txt, (10, 32),
-                        cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 3)
-            cv2.putText(frame_rgb, txt, (10, 32),
-                        cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 0),       1)
+            side  = rec.get('chosen_side')
+            if score is not None and side:
+                txt = f"RULA: {score} ({side})"
+            else:
+                txt = "RULA: NULL"
+            cv2.putText(frame_rgb, txt, (10, 50),
+                        cv2.FONT_HERSHEY_SIMPLEX, 1.6, (255, 255, 255), 5)
+            cv2.putText(frame_rgb, txt, (10, 50),
+                        cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 0),       2)
             self._display_frame(frame_rgb)
             self._no_video_lbl.setText('')
         else:
@@ -1129,15 +1143,15 @@ class ResultWindow(QMainWindow):
         if score is None:
             self._score_badge.setText('RULA: —')
             self._score_badge.setStyleSheet(
-                'background:#e2e8f0; color:#475569; border-radius:10px;'
-                'padding:0 12px; font-size:12px; font-weight:bold;'
+                'background:#e2e8f0; color:#475569; border-radius:12px;'
+                'padding:0 16px; font-size:15px; font-weight:bold;'
             )
         else:
             bg, fg = _SCORE_COLORS.get(int(score), ('#e2e8f0', '#475569'))
             self._score_badge.setText(f'RULA: {score}')
             self._score_badge.setStyleSheet(
-                f'background:{bg}; color:{fg}; border-radius:10px;'
-                'padding:0 12px; font-size:12px; font-weight:bold;'
+                f'background:{bg}; color:{fg}; border-radius:12px;'
+                'padding:0 16px; font-size:15px; font-weight:bold;'
             )
 
     # ── Frame Metrics Dialog ──────────────────────────────────────────────────

@@ -13,19 +13,38 @@ from datetime import datetime
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
 
 from .pose_detector import PoseDetector
-from . import angle_calc
-from .utils import get_best_rula_score
-from .config import RULA_CONFIG, RTMW_TO_MEDIAPIPE
+from .rula_calculator import compute_frame_rula
+from .config import RULA_CONFIG, RTMW_TO_MEDIAPIPE, BONE_RATIO_LOW, BONE_RATIO_HIGH
 
 
-def _score_num(rula_left, rula_right):
-    """由左右側 RULA 結果取最佳分數（int），無法計算時回傳 None。"""
-    best = get_best_rula_score(rula_left, rula_right)
-    s = best.get('final_tableC_score', 'NULL')
-    try:
-        return int(s) if s != 'NULL' else None
-    except (ValueError, TypeError):
-        return None
+# 部位 → record 角度欄位名（左右各自加 prefix）
+_SIDE_ANGLE_KEYS = {
+    'upper_arm': 'upper_arm_angle',
+    'lower_arm': 'lower_arm_angle',
+    'wrist':     'wrist_angle',
+    'neck':      'neck_angle',
+    'trunk':     'trunk_angle',
+}
+
+
+def _side_fields(side_validity, prefix):
+    """把 SideValidity 攤平成 record/CSV/dialog 使用的欄位（角度、Table A/B、總分）。
+
+    side_validity 為 None（無姿勢）或失效部位 → 對應欄位填 'NULL'。
+    """
+    out = {}
+    parts = side_validity['parts'] if side_validity else None
+    for part, angle_key in _SIDE_ANGLE_KEYS.items():
+        angle = parts[part]['angle'] if parts else None
+        out[f'{prefix}{angle_key}'] = angle if angle is not None else 'NULL'
+
+    def _v(x):
+        return x if x is not None else 'NULL'
+
+    out[f'{prefix}posture_score_a'] = _v(side_validity.get('posture_a') if side_validity else None)
+    out[f'{prefix}posture_score_b'] = _v(side_validity.get('posture_b') if side_validity else None)
+    out[f'{prefix}score']           = _v(side_validity.get('rula_score') if side_validity else None)
+    return out
 
 # ── Anomaly detection constants ─────────────────────────────────────────────
 # 異常判定設計（簡化版）：
@@ -38,17 +57,13 @@ _ANOM_MAX_GAP_SECONDS = 1.0  # 速度估計可接受的最大觀測間隔（秒�
 _ANOM_MIN_JUMP_RATIO = 0.5  # 自適應閥值的保護下限（避免低動作影片 threshold collapse）
 
 # ── 骨段長度異常門檻（current / ref 落在區間外即異常；僅 3D 分析使用）──────
-# body：上臂 / 前臂 / 軀幹，剛性高，門檻較緊。
-# hand：腕→指，短且抖動大，門檻較鬆。
-# head：肩→耳，頭部旋轉投影變化大，門檻最寬。
-_BONE_BODY_LOW,  _BONE_BODY_HIGH = 0.6, 1.4
-_BONE_HAND_LOW,  _BONE_HAND_HIGH = 0.5, 1.8
-_BONE_HEAD_LOW,  _BONE_HEAD_HIGH = 0.3, 2.5
-
+# 目的：過濾姿勢估計的明顯離群錯誤（關節重疊或飛出），非精密人體測量。
+# 採用統一寬鬆範圍 [0.2, 2.5]，避免因身體旋轉、遮擋、短暫抖動等導致
+# 過度 False Positive；visibility 篩選與線性補點已處理輕微追蹤失敗。
 _BONE_THRESH: dict[str, tuple[float, float]] = {
-    'body': (_BONE_BODY_LOW,  _BONE_BODY_HIGH),
-    'hand': (_BONE_HAND_LOW,  _BONE_HAND_HIGH),
-    'head': (_BONE_HEAD_LOW,  _BONE_HEAD_HIGH),
+    'body': (BONE_RATIO_LOW, BONE_RATIO_HIGH),
+    'hand': (BONE_RATIO_LOW, BONE_RATIO_HIGH),
+    'head': (BONE_RATIO_LOW, BONE_RATIO_HIGH),
 }
 
 # ── 線性插值補點（Interpolation）─────────────────────────────────────────────
@@ -104,9 +119,10 @@ _LIMB_BONES: dict[str, dict] = {
     'right_wrist_pinky': {'pair': (16, 18), 'invalidate': (18,), 'thresh': 'hand'},
 }
 _CORE_BONES: dict[str, dict] = {
-    # 軀幹核心：不標記任何關節，只畫紅色骨段
-    'shoulder_width': {'pair': (11, 12), 'invalidate': (), 'thresh': 'body'},
-    'hip_width':      {'pair': (23, 24), 'invalidate': (), 'thresh': 'body'},
+    # 肩寬 / 髖寬：兩端皆標記，異常代表肩/髖偵測整體不可信（3D 座標不受旋轉影響）
+    'shoulder_width': {'pair': (11, 12), 'invalidate': (11, 12), 'thresh': 'body'},
+    'hip_width':      {'pair': (23, 24), 'invalidate': (23, 24), 'thresh': 'body'},
+    # 軀幹長度：彎腰時可合理變化，不標記任何關節，只畫紅色骨段
     'left_trunk':     {'pair': (11, 23), 'invalidate': (), 'thresh': 'body'},
     'right_trunk':    {'pair': (12, 24), 'invalidate': (), 'thresh': 'body'},
 }
@@ -131,7 +147,7 @@ def _active_bones(backend_mode: str) -> dict:
     arm_names = ('left_upper_arm', 'left_lower_arm',
                  'right_upper_arm', 'right_lower_arm')
     bones = {k: _LIMB_BONES[k] for k in arm_names}
-    if backend in ('RTMW2D', 'RTMW3D'):
+    if backend == 'RTMW2D':
         hand_names = ('left_wrist_index', 'right_wrist_index')
     else:
         hand_names = ('left_wrist_index', 'left_wrist_pinky',
@@ -178,16 +194,18 @@ def _bone_length(arr, a: int, b: int) -> float | None:
     return length if length > 1e-9 else None
 
 
-def _bone_anomaly_for_frame(arr, bone_ref: dict) -> tuple[set[int], dict[str, float]]:
+def _bone_anomaly_for_frame(arr, bone_ref: dict) -> tuple[set[int], dict[str, float], dict[str, float]]:
     """
     以影片內骨長基準 (bone_ref) 判斷單幀的骨段長度異常。
 
     Returns:
         invalid_joints (set[int]):       需標記為不可靠的關節索引（angle gating 用）
         abnormal (dict[str, float]):     異常骨段 {bone_name: ratio}（紅線繪製用）
+        all_ratios (dict[str, float]):   所有有效骨段的比例 {bone_name: ratio}（UI 顯示用）
     """
     invalid_joints: set[int] = set()
     abnormal: dict[str, float] = {}
+    all_ratios: dict[str, float] = {}
     for name, spec in _ALL_BONES.items():
         ref = bone_ref.get(name)
         if not ref or ref <= 1e-9:
@@ -196,12 +214,13 @@ def _bone_anomaly_for_frame(arr, bone_ref: dict) -> tuple[set[int], dict[str, fl
         length = _bone_length(arr, a, b)
         if length is None:
             continue
-        ratio = length / ref
+        ratio = round(length / ref, 4)
+        all_ratios[name] = ratio
         lo, hi = _BONE_THRESH[spec.get('thresh', 'body')]
         if ratio < lo or ratio > hi:
-            abnormal[name] = round(ratio, 4)
+            abnormal[name] = ratio
             invalid_joints.update(spec['invalidate'])
-    return invalid_joints, abnormal
+    return invalid_joints, abnormal, all_ratios
 
 
 def _compute_anomaly_mask(landmarks_arr, prev_reliable, body_scale, dt, current_frame_idx,
@@ -231,6 +250,7 @@ def _compute_anomaly_mask(landmarks_arr, prev_reliable, body_scale, dt, current_
         new_prev (list[dict|None]):   更新後的 prev_reliable（只更新可靠且非候選的關節）
         detail (list[dict]):          {'reason','reasons','visibility','speed_ratio','speed_checked','th_speed'}
         bone_anomaly (dict[str,float]): 異常骨段 {bone_name: ratio}（空 dict = 無骨長異常）
+        bone_ratios  (dict[str,float]): 所有有效骨段比例（含正常骨段，UI 顯示用）
     """
     mask = []
     new_prev = list(prev_reliable)
@@ -238,8 +258,9 @@ def _compute_anomaly_mask(landmarks_arr, prev_reliable, body_scale, dt, current_
 
     bone_invalid: set[int] = set()
     bone_anomaly: dict[str, float] = {}
+    bone_ratios:  dict[str, float] = {}
     if bone_ref:
-        bone_invalid, bone_anomaly = _bone_anomaly_for_frame(landmarks_arr, bone_ref)
+        bone_invalid, bone_anomaly, bone_ratios = _bone_anomaly_for_frame(landmarks_arr, bone_ref)
 
     for i, lm in enumerate(landmarks_arr):
         x, y, z, vis = float(lm[0]), float(lm[1]), float(lm[2]), float(lm[3])
@@ -293,7 +314,7 @@ def _compute_anomaly_mask(landmarks_arr, prev_reliable, body_scale, dt, current_
             'th_speed':      round(th_speed, 4) if th_speed is not None else None,
         })
 
-    return mask, new_prev, detail, bone_anomaly
+    return mask, new_prev, detail, bone_anomaly, bone_ratios
 
 
 class VideoFileProcessor(QObject):
@@ -320,7 +341,7 @@ class VideoFileProcessor(QObject):
     error_occurred   = pyqtSignal(str)
 
     def __init__(self, video_path: str, meta: dict,
-                 frame_interval: int = 10,
+                 frame_interval: int = 5,
                  backend_mode: str = 'RTMW2D',
                  analysis_mode: str = '2D',
                  rula_params: dict | None = None,
@@ -331,8 +352,8 @@ class VideoFileProcessor(QObject):
         Args:
             video_path:     影片檔案路徑
             meta:           調查資訊 dict（survey_date, assessor, organization, task_name）
-            frame_interval: 每隔幾幀取樣一次（預設 10）
-            backend_mode:   姿勢偵測模式（'RTMW2D'、'RTMW3D' 或 'MEDIAPIPE'）
+            frame_interval: 每隔幾幀取樣一次（預設 5）
+            backend_mode:   姿勢偵測模式（'RTMW2D' 或 'MEDIAPIPE'）
             analysis_mode:  '2D' 或 '3D'
             rula_params:    RULA 固定參數覆寫（wrist_twist, legs, muscle_use_a/b, force_load_a/b）
             enable_speed_anomaly: 是否啟用速度異常偵測（關閉時僅用可信度）
@@ -590,7 +611,7 @@ class VideoFileProcessor(QObject):
 
         backend_name = str(native_draw_data.get('backend', self.backend_mode)).upper()
 
-        if backend_name in ('RTMW2D', 'RTMW3D'):
+        if backend_name == 'RTMW2D':
             kpts_norm = native_draw_data.get('keypoints_2d_norm') or []
             scores    = native_draw_data.get('scores') or []
             out = {
@@ -663,6 +684,7 @@ class VideoFileProcessor(QObject):
         masks: list = [None] * len(samples)
         details: list = [None] * len(samples)
         bone_anomalies: list = [{} for _ in samples]  # 每幀的骨段異常 {bone_name: ratio}
+        bone_ratios_all: list = [{} for _ in samples]  # 每幀所有骨段比例（含正常）
 
         for s_i, sample in enumerate(samples):
             if self._cancelled:
@@ -681,7 +703,7 @@ class VideoFileProcessor(QObject):
                     (L_SHO[2]-R_SHO[2])**2
                 ) ** 0.5
             gt = group_thresholds if self.enable_speed_anomaly else None
-            mask, anomaly_prev_reliable, detail, bone_anom = _compute_anomaly_mask(
+            mask, anomaly_prev_reliable, detail, bone_anom, bone_rats = _compute_anomaly_mask(
                 landmarks_arr, anomaly_prev_reliable, body_scale, anomaly_dt,
                 sample['frame_idx'], self.frame_interval,
                 group_thresholds=gt, bone_ref=bone_ref,
@@ -689,6 +711,7 @@ class VideoFileProcessor(QObject):
             masks[s_i] = mask
             details[s_i] = detail
             bone_anomalies[s_i] = bone_anom
+            bone_ratios_all[s_i] = bone_rats
 
         # ── Phase 1.5: 線性插值補點（僅 use_interpolation 時）─────────────
         interp_arrs = interp_masks = interp_meta = None
@@ -701,8 +724,6 @@ class VideoFileProcessor(QObject):
         # 永遠計算「原始」RULA；開啟補點時另計算「補點後」RULA，兩者並存供比較。
         # primary（寫入既有欄位、供圖表/匯出）依 use_interpolation 選擇。
         records: list = []
-        prev_left  = None
-        prev_right = None
         total = max(1, len(samples))
 
         for s_i, sample in enumerate(samples):
@@ -716,61 +737,42 @@ class VideoFileProcessor(QObject):
             joint_anomaly        = masks[s_i]
             joint_anomaly_detail = details[s_i]
             bone_anomaly_frame   = bone_anomalies[s_i]
+            bone_ratios_frame    = bone_ratios_all[s_i]
 
-            # 原始 RULA（原始骨架 + 原始遮罩）
-            orig_left = orig_right = None
-            if landmarks_arr:
-                orig_left, orig_right = angle_calc(
-                    landmarks_arr, None, None,
-                    joint_anomaly=joint_anomaly,
-                    analysis_mode=self.analysis_mode,
-                )
-            orig_score = _score_num(orig_left, orig_right)
+            # 原始 RULA（原始骨架 + 原始遮罩）—— 整側比較，失效不給保守分
+            orig_fv = compute_frame_rula(
+                landmarks_arr, joint_anomaly, self.analysis_mode)
+            orig_score = orig_fv['rula_score']
 
             # 補點後 RULA（補點骨架 + 補點遮罩）
-            interp_left = interp_right = None
+            interp_fv = None
             interp_score = None
             frame_interp = interp_meta[s_i] if interp_meta else None
             if self.use_interpolation and interp_arrs is not None:
                 i_arr  = interp_arrs[s_i]
                 i_mask = interp_masks[s_i]
                 if i_arr:
-                    interp_left, interp_right = angle_calc(
-                        i_arr, None, None,
-                        joint_anomaly=i_mask,
-                        analysis_mode=self.analysis_mode,
-                    )
-                    interp_score = _score_num(interp_left, interp_right)
+                    interp_fv = compute_frame_rula(
+                        i_arr, i_mask, self.analysis_mode)
+                    interp_score = interp_fv['rula_score']
 
-            # primary 選擇
-            if self.use_interpolation:
-                rula_left, rula_right, score_num = interp_left, interp_right, interp_score
-            else:
-                rula_left, rula_right, score_num = orig_left, orig_right, orig_score
-            prev_left, prev_right = rula_left, rula_right
+            # primary 選擇（補點開啟且該幀有補點結果時用補點後，否則用原始）
+            primary_fv = interp_fv if (self.use_interpolation and interp_fv is not None) else orig_fv
+            score_num  = primary_fv['rula_score']
 
             record = {
                 'frame':             frame_idx,
                 'timestamp':         round(frame_idx / fps, 3) if fps > 1e-9 else 0.0,
                 'best_score':        score_num,
-                'left_score':        rula_left.get('score', 'NULL')  if rula_left  else 'NULL',
-                'right_score':       rula_right.get('score', 'NULL') if rula_right else 'NULL',
-                # 左側角度資料
-                'left_upper_arm_angle':  rula_left.get('upper_arm_angle', 'NULL') if rula_left else 'NULL',
-                'left_lower_arm_angle':  rula_left.get('lower_arm_angle', 'NULL') if rula_left else 'NULL',
-                'left_wrist_angle':      rula_left.get('wrist_angle',     'NULL') if rula_left else 'NULL',
-                'left_neck_angle':       rula_left.get('neck_angle',      'NULL') if rula_left else 'NULL',
-                'left_trunk_angle':      rula_left.get('trunk_angle',     'NULL') if rula_left else 'NULL',
-                'left_posture_score_a':  rula_left.get('posture_score_a', 'NULL') if rula_left else 'NULL',
-                'left_posture_score_b':  rula_left.get('posture_score_b', 'NULL') if rula_left else 'NULL',
-                # 右側角度資料
-                'right_upper_arm_angle': rula_right.get('upper_arm_angle', 'NULL') if rula_right else 'NULL',
-                'right_lower_arm_angle': rula_right.get('lower_arm_angle', 'NULL') if rula_right else 'NULL',
-                'right_wrist_angle':     rula_right.get('wrist_angle',     'NULL') if rula_right else 'NULL',
-                'right_neck_angle':      rula_right.get('neck_angle',      'NULL') if rula_right else 'NULL',
-                'right_trunk_angle':     rula_right.get('trunk_angle',     'NULL') if rula_right else 'NULL',
-                'right_posture_score_a': rula_right.get('posture_score_a', 'NULL') if rula_right else 'NULL',
-                'right_posture_score_b': rula_right.get('posture_score_b', 'NULL') if rula_right else 'NULL',
+                # 有效性（整側比較）：整幀 / 各側 / 採用側 / 無效原因
+                'frame_valid':       primary_fv['frame_valid'],
+                'chosen_side':       primary_fv['chosen_side'],
+                'left_valid':        bool(primary_fv['left'] and primary_fv['left']['valid']),
+                'right_valid':       bool(primary_fv['right'] and primary_fv['right']['valid']),
+                'invalid_reason':    primary_fv['invalid_reason'],
+                # 左右側角度 / Table A,B / 總分（失效填 'NULL'）
+                **_side_fields(primary_fv['left'],  'left_'),
+                **_side_fields(primary_fv['right'], 'right_'),
                 # 原生繪圖資料（保存所有關節，供歷史重播）
                 'native_draw_data':  native_draw,
                 # 異常判定結果：33 個 bool，True=可靠 False=疑似異常
@@ -779,31 +781,18 @@ class VideoFileProcessor(QObject):
                 'joint_anomaly_detail': joint_anomaly_detail,
                 # 骨段長度異常：{bone_name: ratio}，空 dict = 無骨長異常（繪紅色骨段線用）
                 'bone_anomaly':         bone_anomaly_frame,
-                # 補點前後分數（供 Original vs Interpolated 比較）
-                'original_best_score':  orig_score,
-                'interp_best_score':    interp_score,
+                # 所有骨段比例（含正常骨段）：{bone_name: ratio}，UI 診斷顯示用
+                'bone_ratios':          bone_ratios_frame,
+                # 補點前後分數與有效性（供 Original vs Interpolated 比較）
+                'original_best_score':   orig_score,
+                'interp_best_score':     interp_score,
+                'original_frame_valid':  orig_fv['frame_valid'],
+                'interp_frame_valid':    interp_fv['frame_valid'] if interp_fv else None,
             }
-            # 開啟補點時，額外儲存補點前原始角度（primary 欄位此時已是補點後）
+            # 開啟補點時，額外儲存補點前原始角度/分數（primary 欄位此時已是補點後）
             if self.use_interpolation:
-                def _g(obj, key): return obj.get(key, 'NULL') if obj else 'NULL'
-                record.update({
-                    'orig_left_upper_arm_angle':  _g(orig_left,  'upper_arm_angle'),
-                    'orig_left_lower_arm_angle':  _g(orig_left,  'lower_arm_angle'),
-                    'orig_left_wrist_angle':      _g(orig_left,  'wrist_angle'),
-                    'orig_left_neck_angle':       _g(orig_left,  'neck_angle'),
-                    'orig_left_trunk_angle':      _g(orig_left,  'trunk_angle'),
-                    'orig_left_posture_score_a':  _g(orig_left,  'posture_score_a'),
-                    'orig_left_posture_score_b':  _g(orig_left,  'posture_score_b'),
-                    'orig_left_score':            _g(orig_left,  'score'),
-                    'orig_right_upper_arm_angle': _g(orig_right, 'upper_arm_angle'),
-                    'orig_right_lower_arm_angle': _g(orig_right, 'lower_arm_angle'),
-                    'orig_right_wrist_angle':     _g(orig_right, 'wrist_angle'),
-                    'orig_right_neck_angle':      _g(orig_right, 'neck_angle'),
-                    'orig_right_trunk_angle':     _g(orig_right, 'trunk_angle'),
-                    'orig_right_posture_score_a': _g(orig_right, 'posture_score_a'),
-                    'orig_right_posture_score_b': _g(orig_right, 'posture_score_b'),
-                    'orig_right_score':           _g(orig_right, 'score'),
-                })
+                record.update(_side_fields(orig_fv['left'],  'orig_left_'))
+                record.update(_side_fields(orig_fv['right'], 'orig_right_'))
             # 補點關節資訊（稀疏）：{ str(mp_idx): {gap_sec, reasons, pos_norm} }
             if frame_interp:
                 record['interpolation'] = {
@@ -855,7 +844,7 @@ class VideoFileProcessor(QObject):
         if not isinstance(native, dict):
             return None
         backend = str(native.get('backend', '')).upper()
-        if backend in ('RTMW2D', 'RTMW3D'):
+        if backend == 'RTMW2D':
             rtmw_idx = RTMW_TO_MEDIAPIPE.get(mp_idx)
             if rtmw_idx is None:
                 return None
@@ -994,6 +983,16 @@ class VideoFileProcessor(QObject):
             k = str(max(1, min(7, s)))
             dist[k] = dist.get(k, 0) + 1
 
+        # 有效性覆蓋率：母體為「有姿勢的幀」（joint_anomaly 非空），分子為 frame_valid 幀。
+        frames_with_pose = sum(1 for r in records if r.get('joint_anomaly'))
+        valid_frames   = sum(1 for r in records if r.get('frame_valid'))
+        invalid_frames = frames_with_pose - valid_frames
+        coverage = round(valid_frames / frames_with_pose, 4) if frames_with_pose else 0.0
+        left_valid_frames  = sum(1 for r in records if r.get('left_valid'))
+        right_valid_frames = sum(1 for r in records if r.get('right_valid'))
+        chosen_left  = sum(1 for r in records if r.get('chosen_side') == 'Left')
+        chosen_right = sum(1 for r in records if r.get('chosen_side') == 'Right')
+
         interpolation_summary = self._build_interpolation_summary(records)
         rula_comparison       = self._build_rula_comparison(records)
 
@@ -1021,6 +1020,14 @@ class VideoFileProcessor(QObject):
                 'avg_score':          round(sum(valid_scores) / len(valid_scores), 2)
                                       if valid_scores else None,
                 'score_distribution': dist,
+                # 有效性指標（整側比較）：統計母體已排除無效幀
+                'frames_with_pose':   frames_with_pose,
+                'valid_frames':       valid_frames,
+                'invalid_frames':     invalid_frames,
+                'coverage':           coverage,
+                'left_valid_frames':  left_valid_frames,
+                'right_valid_frames': right_valid_frames,
+                'chosen_side_counts': {'Left': chosen_left, 'Right': chosen_right},
             },
             'created_at': datetime.now().isoformat(),
         }
@@ -1061,23 +1068,34 @@ class VideoFileProcessor(QObject):
                 if isinstance(r.get('original_best_score'), int)]
         interp = [r['interp_best_score'] for r in records
                   if isinstance(r.get('interp_best_score'), int)]
-        # 因補點恢復而可計算的幀數（原始 NULL → 補點後有值）
+        # 研究假設核心指標：因補點而從「整幀無效」恢復為「有效」的幀數。
         recovered = sum(
             1 for r in records
-            if not isinstance(r.get('original_best_score'), int)
-            and isinstance(r.get('interp_best_score'), int)
+            if r.get('original_frame_valid') is False
+            and r.get('interp_frame_valid') is True
         )
+        # 覆蓋率：母體為有姿勢的幀（joint_anomaly 非空）。
+        frames_with_pose = sum(1 for r in records if r.get('joint_anomaly'))
+        orig_valid   = sum(1 for r in records if r.get('original_frame_valid'))
+        interp_valid = sum(1 for r in records if r.get('interp_frame_valid'))
+        coverage_orig   = round(orig_valid / frames_with_pose, 4) if frames_with_pose else 0.0
+        coverage_interp = round(interp_valid / frames_with_pose, 4) if frames_with_pose else 0.0
+
         orig_avg   = round(sum(orig) / len(orig), 2) if orig else None
         interp_avg = round(sum(interp) / len(interp), 2) if interp else None
         delta_avg  = (round(interp_avg - orig_avg, 2)
                       if (orig_avg is not None and interp_avg is not None) else None)
         return {
-            'original_avg':     orig_avg,
-            'interpolated_avg': interp_avg,
-            'original_max':     max(orig) if orig else None,
-            'interpolated_max': max(interp) if interp else None,
-            'delta_avg':        delta_avg,
-            'recovered_frames': recovered,
+            'original_avg':         orig_avg,
+            'interpolated_avg':     interp_avg,
+            'original_max':         max(orig) if orig else None,
+            'interpolated_max':     max(interp) if interp else None,
+            'delta_avg':            delta_avg,
+            'recovered_frames':     recovered,
+            'coverage_orig':        coverage_orig,
+            'coverage_interp':      coverage_interp,
+            'orig_invalid_frames':  frames_with_pose - orig_valid,
+            'interp_invalid_frames': frames_with_pose - interp_valid,
         }
 
 
@@ -1121,14 +1139,39 @@ def load_history() -> list:
     return items
 
 
+# CSV 欄位順序（白名單）。record 中不存在的欄位由 restval 補空字串；
+# best_score 為 None（無效幀）時序列化為 'NULL'。
+_CSV_FIELDS = [
+    'frame', 'timestamp',
+    # 有效性（整側比較）
+    'frame_valid', 'chosen_side', 'left_valid', 'right_valid', 'invalid_reason',
+    # 最終分與兩側總分
+    'best_score', 'left_score', 'right_score',
+    # 各側部位子分（Table A/B 中間值）
+    'left_posture_score_a', 'left_posture_score_b',
+    'right_posture_score_a', 'right_posture_score_b',
+    # 各側角度
+    'left_upper_arm_angle', 'left_lower_arm_angle', 'left_wrist_angle',
+    'left_neck_angle', 'left_trunk_angle',
+    'right_upper_arm_angle', 'right_lower_arm_angle', 'right_wrist_angle',
+    'right_neck_angle', 'right_trunk_angle',
+    # 補點前後（開啟補點時才有值）
+    'original_best_score', 'interp_best_score',
+    'original_frame_valid', 'interp_frame_valid',
+]
+
+
 def export_csv(results: dict, csv_path: str):
     """將分析記錄匯出為 CSV"""
     records = results.get('records', [])
     if not records:
         return
     with open(csv_path, 'w', newline='', encoding='utf-8-sig') as f:
-        writer = csv.DictWriter(f, fieldnames=['frame', 'timestamp',
-                                               'best_score', 'left_score', 'right_score'],
-                                extrasaction='ignore')
+        writer = csv.DictWriter(f, fieldnames=_CSV_FIELDS,
+                                restval='', extrasaction='ignore')
         writer.writeheader()
-        writer.writerows(records)
+        for r in records:
+            row = {k: r.get(k, '') for k in _CSV_FIELDS}
+            if row['best_score'] is None:
+                row['best_score'] = 'NULL'
+            writer.writerow(row)

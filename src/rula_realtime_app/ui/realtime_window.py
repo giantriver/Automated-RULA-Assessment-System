@@ -44,6 +44,9 @@ class MainWindow(QMainWindow):
         # 從 config 動態讀取姿勢辨識後端
         self.pose_backend = core_config.POSE_BACKEND
         self.analysis_mode = getattr(core_config, 'ANALYSIS_MODE', '2D')
+        if self.pose_backend not in ('MEDIAPIPE', 'RTMW2D'):
+            self.pose_backend = 'MEDIAPIPE'
+            core_config.POSE_BACKEND = 'MEDIAPIPE'
         if self.analysis_mode == '3D':
             self.pose_backend = 'MEDIAPIPE'
             core_config.POSE_BACKEND = 'MEDIAPIPE'
@@ -52,7 +55,6 @@ class MainWindow(QMainWindow):
         self.source_type_key = {
             "MEDIAPIPE": "source_mediapipe",
             "RTMW2D": "source_rtmw2d_webcam",
-            "RTMW3D": "source_rtmw3d_webcam",
         }.get(self.pose_backend, "source_mediapipe")
         
         self.update_window_title()
@@ -65,7 +67,7 @@ class MainWindow(QMainWindow):
         self.is_detection_active = False
         # RTMPoseW: 延遲到 worker 執行緒才初始化（ONNX 模型載入很慢，不能阻塞主執行緒）
         # MEDIAPIPE: 直接初始化（速度快，~100ms）
-        if self.pose_backend in ("RTMW2D", "RTMW3D"):
+        if self.pose_backend == "RTMW2D":
             self.pose_detector = None  # 由 RealtimeProcessorWorker 在背景執行緒建立
         else:
             self.pose_detector = PoseDetector(backend_mode='MEDIAPIPE')
@@ -290,8 +292,8 @@ class MainWindow(QMainWindow):
         
     def start_detection(self):
         """開始辨識"""
-        if self.pose_backend in ("RTMW2D", "RTMW3D"):
-            # 使用一般攝像頭 + RTMW3D
+        if self.pose_backend == "RTMW2D":
+            # 使用一般攝像頭 + RTMW2D
             self.is_detection_active = True
             self.camera_handler = CameraHandler(camera_index=core_config.WEBCAM_INDEX)
             self.camera_handler.error_occurred.connect(self.on_error)
@@ -328,10 +330,10 @@ class MainWindow(QMainWindow):
     
     def _start_frame_processor(self):
         """建立 RealtimeProcessorWorker 並移到獨立執行緒。"""
-        # RTMW3D 傳 backend_mode 字串，讓 worker 在自己的執行緒延遲初始化
+        # RTMW2D 傳 backend_mode 字串，讓 worker 在自己的執行緒延遲初始化
         # 其他模式傳已建立好的 PoseDetector
         detector_arg = (
-            self.pose_backend if self.pose_backend in ('RTMW2D', 'RTMW3D') else self.pose_detector
+            self.pose_backend if self.pose_backend == 'RTMW2D' else self.pose_detector
         )
 
         self._frame_proc_thread = QThread()
@@ -664,11 +666,10 @@ class MainWindow(QMainWindow):
         self.source_type_key = {
             "MEDIAPIPE": "source_mediapipe",
             "RTMW2D": "source_rtmw2d_webcam",
-            "RTMW3D": "source_rtmw3d_webcam",
         }.get(self.pose_backend, "source_mediapipe")
         self.update_window_title()
 
-        if self.pose_backend not in ('RTMW2D', 'RTMW3D'):
+        if self.pose_backend != 'RTMW2D':
             self.pose_detector = PoseDetector(backend_mode='MEDIAPIPE')
 
         if is_detecting:

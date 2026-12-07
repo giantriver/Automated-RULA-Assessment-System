@@ -196,7 +196,7 @@ class UploadWindow(QMainWindow):
         sl.addWidget(self._interval_label, 0, 0)
         self._interval_spin = QSpinBox()
         self._interval_spin.setRange(1, 60)
-        self._interval_spin.setValue(10)
+        self._interval_spin.setValue(5)
         sl.addWidget(self._interval_spin, 0, 1)
 
         self._backend_label = QLabel()

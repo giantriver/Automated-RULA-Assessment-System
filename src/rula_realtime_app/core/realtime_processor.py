@@ -48,7 +48,7 @@ class RealtimeProcessorWorker(QObject):
         """
         Args:
             pose_detector_or_mode: 已建立的 PoseDetector，或 backend_mode 字串
-                ('MEDIAPIPE' / 'RTMW3D')。傳入字串時會在 worker 執行緒延遲初始化，
+                ('MEDIAPIPE' / 'RTMW2D')。傳入字串時會在 worker 執行緒延遲初始化，
                 避免在主執行緒載入大型 ONNX 模型。
         """
         super().__init__()

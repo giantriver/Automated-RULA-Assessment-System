@@ -1,6 +1,6 @@
 """
 骨架辨識模組
-支援 MediaPipe 與 RTMW3D（rtmlib）
+支援 MediaPipe 與 RTMW2D（rtmlib）
 """
 
 import cv2
@@ -11,7 +11,7 @@ import mediapipe as mp
 
 from .config import (
     MEDIAPIPE_CONFIG,
-    RTMW3D_CONFIG,
+    RTMW_CONFIG,
     RTMW_TO_MEDIAPIPE,
     RTMW_RULA_CONNECTIONS,
     RTMW_RULA_KEYPOINTS,
@@ -159,7 +159,7 @@ def _select_single_target(keypoints_2d, scores, last_target_bbox, iou_thr=0.05):
 
 
 class PoseDetector:
-    """骨架辨識器：支援 MediaPipe 與 RTMW3D。"""
+    """骨架辨識器：支援 MediaPipe 與 RTMW2D。"""
 
     def __init__(self, backend_mode='MEDIAPIPE', mp_model_complexity: int | None = None):
         """初始化骨架辨識器。"""
@@ -173,14 +173,12 @@ class PoseDetector:
         self.last_keypoints_2d = None
         self.last_scores = None
         self.last_target_bbox = None
-        self.last_raw_3d = None       # raw RTMW3D 3D keypoints [K, 3+] for selected person
-
         self.pose = None
         self.pose_tracker = None
         self.draw_skeleton = None
 
-        if self.backend_mode in ('RTMW2D', 'RTMW3D'):
-            self._init_rtmw3d()
+        if self.backend_mode == 'RTMW2D':
+            self._init_rtmw2d()
         else:
             self._init_mediapipe()
 
@@ -207,9 +205,9 @@ class PoseDetector:
             min_tracking_confidence=MEDIAPIPE_CONFIG['min_tracking_confidence']
         )
 
-    def _init_rtmw3d(self):
-        """初始化 RTMW3D PoseTracker。"""
-        from rtmlib import Wholebody, Wholebody3d, draw_skeleton
+    def _init_rtmw2d(self):
+        """初始化 RTMW2D PoseTracker。"""
+        from rtmlib import Wholebody, draw_skeleton
         from rtmlib.tools.solution.pose_tracker import (
             PoseTracker as RTMLibPoseTracker,
             pose_to_bbox,
@@ -219,10 +217,6 @@ class PoseDetector:
             """Fix tracking reorder by using matched detection indices."""
 
             def __call__(self, image: np.ndarray):
-                pose_model_name = type(self.pose_model).__name__
-                keypoints_simcc = None
-                keypoints2d = None
-
                 if self.det_model:
                     if self.frame_cnt % self.det_frequency == 0:
                         try:
@@ -242,22 +236,12 @@ class PoseDetector:
                     else:
                         bboxes = self.bboxes_last_frame
 
-                    if pose_model_name == 'RTMPose3d':
-                        keypoints, scores, keypoints_simcc, keypoints2d = self.pose_model(
-                            image, bboxes=bboxes)
-                    else:
-                        keypoints, scores = self.pose_model(image, bboxes=bboxes)
+                    keypoints, scores = self.pose_model(image, bboxes=bboxes)
                 else:
                     keypoints, scores = self.pose_model(image)
 
                 if not self.tracking and self.det_frequency != 1:
-                    bboxes_current_frame = []
-                    if pose_model_name == 'RTMPose3d':
-                        for kpts in keypoints2d:
-                            bboxes_current_frame.append(pose_to_bbox(kpts))
-                    else:
-                        for kpts in keypoints:
-                            bboxes_current_frame.append(pose_to_bbox(kpts))
+                    bboxes_current_frame = [pose_to_bbox(kpts) for kpts in keypoints]
                 else:
                     if len(self.track_ids_last_frame) == 0:
                         self.next_id = len(self.bboxes_last_frame)
@@ -283,46 +267,35 @@ class PoseDetector:
                     if matched_indices:
                         keypoints = keypoints[matched_indices]
                         scores = scores[matched_indices]
-                        if pose_model_name == 'RTMPose3d':
-                            keypoints2d = np.asarray(keypoints2d)[matched_indices]
-                            keypoints_simcc = np.asarray(keypoints_simcc)[matched_indices]
                     else:
                         keypoints = keypoints[:0]
                         scores = scores[:0]
-                        if pose_model_name == 'RTMPose3d':
-                            keypoints2d = np.asarray(keypoints2d)[:0]
-                            keypoints_simcc = np.asarray(keypoints_simcc)[:0]
 
                 self.bboxes_last_frame = bboxes_current_frame
                 self.frame_cnt += 1
-
-                if pose_model_name == 'RTMPose3d':
-                    return keypoints, scores, keypoints_simcc, keypoints2d
 
                 return keypoints, scores
 
         self.draw_skeleton = draw_skeleton
 
-        tracker_device = RTMW3D_CONFIG.get('device', 'cuda')
+        tracker_device = RTMW_CONFIG.get('device', 'cuda')
         if tracker_device == 'auto':
             tracker_device = 'cuda'
 
-        pose_model = Wholebody3d if self.backend_mode == 'RTMW3D' else Wholebody
-
         try:
             self.pose_tracker = PatchedPoseTracker(
-                pose_model,
-                det_frequency=RTMW3D_CONFIG.get('det_frequency', 1),
-                tracking=RTMW3D_CONFIG.get('tracking', True),
-                backend=RTMW3D_CONFIG.get('backend', 'onnxruntime'),
+                Wholebody,
+                det_frequency=RTMW_CONFIG.get('det_frequency', 1),
+                tracking=RTMW_CONFIG.get('tracking', True),
+                backend=RTMW_CONFIG.get('backend', 'onnxruntime'),
                 device=tracker_device,
             )
         except Exception:
             self.pose_tracker = PatchedPoseTracker(
-                pose_model,
-                det_frequency=RTMW3D_CONFIG.get('det_frequency', 1),
-                tracking=RTMW3D_CONFIG.get('tracking', True),
-                backend=RTMW3D_CONFIG.get('backend', 'onnxruntime'),
+                Wholebody,
+                det_frequency=RTMW_CONFIG.get('det_frequency', 1),
+                tracking=RTMW_CONFIG.get('tracking', True),
+                backend=RTMW_CONFIG.get('backend', 'onnxruntime'),
                 device='cpu',
             )
 
@@ -339,43 +312,32 @@ class PoseDetector:
         h, w = frame.shape[:2]
         self._last_image_wh = (w, h)
 
-        if self.backend_mode in ('RTMW2D', 'RTMW3D'):
-            return self._process_rtmw3d(frame)
+        if self.backend_mode == 'RTMW2D':
+            return self._process_rtmw2d(frame)
 
         self.results = self.pose.process(frame)
         return self.results.pose_landmarks is not None
 
-    def _process_rtmw3d(self, frame_rgb):
-        """RTMW3D 單幀推理，並轉成 MediaPipe-like 33 點。"""
+    def _process_rtmw2d(self, frame_rgb):
+        """RTMW2D 單幀推理，並轉成 MediaPipe-like 33 點。"""
         if self.pose_tracker is None:
             return False
 
         frame_bgr = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
 
         result = self.pose_tracker(frame_bgr)
-        keypoints_3d = None
-        keypoints_2d = None
-        scores = None
-
-        if isinstance(result, tuple) and len(result) == 4:
-            keypoints_3d, scores, _, keypoints_2d = result
-        elif isinstance(result, tuple) and len(result) == 2:
-            keypoints_3d, scores = result
-            if hasattr(keypoints_3d, 'ndim') and keypoints_3d.ndim >= 3 and keypoints_3d.shape[-1] >= 2:
-                keypoints_2d = keypoints_3d[..., :2]
-            else:
-                keypoints_2d = []
-        else:
+        if not isinstance(result, tuple) or len(result) != 2:
             self.last_pose33 = None
             self.last_keypoints_2d = None
             self.last_scores = None
             return False
+        keypoints_2d, scores = result
 
-        keypoints_2d, scores, self.last_target_bbox, selected_idx = _select_single_target(
+        keypoints_2d, scores, self.last_target_bbox, _ = _select_single_target(
             keypoints_2d,
             scores,
             self.last_target_bbox,
-            iou_thr=RTMW3D_CONFIG.get('iou_threshold', 0.05),
+            iou_thr=RTMW_CONFIG.get('iou_threshold', 0.05),
         )
 
         if len(keypoints_2d) == 0:
@@ -387,23 +349,10 @@ class PoseDetector:
         selected_2d = np.asarray(keypoints_2d[0])
         selected_scores = np.asarray(scores[0])
 
-        selected_3d = None
-        if keypoints_3d is not None and selected_idx is not None:
-            keypoints_3d = np.asarray(keypoints_3d)
-            if (
-                keypoints_3d.ndim == 3
-                and keypoints_3d.shape[0] > selected_idx
-                and keypoints_3d.shape[1] == selected_2d.shape[0]
-            ):
-                selected_3d = keypoints_3d[selected_idx]
-
-        if selected_3d is not None and selected_3d.ndim == 2 and selected_3d.shape[1] >= 3:
-            source_xyz = selected_3d[:, :3]
-        else:
-            source_xyz = np.concatenate(
-                [selected_2d[:, :2], np.zeros((selected_2d.shape[0], 1), dtype=np.float32)],
-                axis=1,
-            )
+        source_xyz = np.concatenate(
+            [selected_2d[:, :2], np.zeros((selected_2d.shape[0], 1), dtype=np.float32)],
+            axis=1,
+        )
 
         self.last_pose33 = convert_indexed_keypoints_to_pose33(
             source_xyz,
@@ -413,16 +362,6 @@ class PoseDetector:
 
         self.last_keypoints_2d = np.asarray(keypoints_2d)
         self.last_scores = np.asarray(scores)
-        # Store raw 3D for full-body rendering (all K keypoints, not just 33 mapped ones)
-        if (
-            self.backend_mode == 'RTMW3D'
-            and selected_3d is not None
-            and selected_3d.ndim == 2
-            and selected_3d.shape[1] >= 3
-        ):
-            self.last_raw_3d = selected_3d
-        else:
-            self.last_raw_3d = None
         return True
 
     def get_native_draw_data_2d(self):
@@ -431,9 +370,9 @@ class PoseDetector:
 
         Returns:
             dict | None:
-                - RTMW3D:
+                - RTMW2D:
                     {
-                        'backend': 'RTMW3D',
+                        'backend': 'RTMW2D',
                         'keypoints_2d_norm': [[x_norm, y_norm], ...],
                         'scores': [conf, ...]
                     }
@@ -443,7 +382,7 @@ class PoseDetector:
                         'landmarks_2d': [[x_norm, y_norm, visibility], ...]
                     }
         """
-        if self.backend_mode in ('RTMW2D', 'RTMW3D'):
+        if self.backend_mode == 'RTMW2D':
             if self.last_keypoints_2d is None or self.last_scores is None:
                 return None
 
@@ -466,18 +405,10 @@ class PoseDetector:
                 conf = max(0.0, min(1.0, float(selected_sc[i])))
                 scores.append(conf)
 
-            # Build raw_3d list: [[x, y, z], ...] for all K joints
-            raw_3d = []
-            if self.last_raw_3d is not None:
-                r3d = np.asarray(self.last_raw_3d)
-                for i in range(r3d.shape[0]):
-                    raw_3d.append([float(r3d[i, 0]), float(r3d[i, 1]), float(r3d[i, 2])])
-
             return {
                 'backend': self.backend_mode,
                 'keypoints_2d_norm': kpts_norm,
                 'scores': scores,
-                'keypoints_3d_raw': raw_3d,  # full raw 3D from model (len == K)
             }
 
         if self.results is None or self.results.pose_landmarks is None:
@@ -499,7 +430,7 @@ class PoseDetector:
         """Return MediaPipe-like 33 landmarks for RULA angle calculation."""
         mode = str(analysis_mode or '2D').upper()
 
-        if self.backend_mode in ('RTMW2D', 'RTMW3D'):
+        if self.backend_mode == 'RTMW2D':
             if mode == '3D':
                 return None
             return self._get_rtmw_pose33_2d_pixels()
@@ -566,7 +497,7 @@ class PoseDetector:
         Returns:
             numpy.ndarray: 繪製後的影像
         """
-        if self.backend_mode in ('RTMW2D', 'RTMW3D'):
+        if self.backend_mode == 'RTMW2D':
             if self.last_keypoints_2d is None or self.last_scores is None:
                 return image
 
@@ -577,7 +508,7 @@ class PoseDetector:
             scores  = np.asarray(self.last_scores[0]).reshape(-1)
             return draw_rula_skeleton(
                 annotated, kpts_px, scores,
-                kpt_thr=RTMW3D_CONFIG.get('kpt_threshold', 0.3),
+                kpt_thr=RTMW_CONFIG.get('kpt_threshold', 0.3),
             )
 
         if self.results is None or self.results.pose_landmarks is None:

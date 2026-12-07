@@ -3,7 +3,7 @@
 
 提供系統設定相關對話框，主要包含：
 - RULA 固定參數設定（Table A/B 參數）
-- 即時姿勢辨識後端切換（MediaPipe / RTMW3D）
+- 即時姿勢辨識後端切換（MediaPipe / RTMW2D）
 - 語言切換與套用
 - FrameMetricsDialog：單幀角度、Table 分數與 3D 骨架
 """
@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBo
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont
 from ..core import config
-from ..core.config import RTMW_TO_MEDIAPIPE
+from ..core.config import RTMW_TO_MEDIAPIPE, BONE_RATIO_LOW, BONE_RATIO_HIGH
 from .styles import RULA_CONFIG_DIALOG_STYLE, BACK_BTN_STYLE
 from .language import language_manager, t
 
@@ -458,6 +458,24 @@ _GROUP_ORDER = ['trunk', 'head', 'arm', 'hand']
 
 _MIN_CONF = 0.5
 
+# 關節索引 → 骨段名稱列表（對應 video_file_processor._ALL_BONES，供 UI 顯示骨段比例）
+_JOINT_TO_AFFECTING_BONES: dict[int, list[str]] = {
+    7:  ['left_shoulder_ear'],
+    8:  ['right_shoulder_ear'],
+    11: ['shoulder_width'],
+    12: ['shoulder_width'],
+    13: ['left_upper_arm'],
+    14: ['right_upper_arm'],
+    15: ['left_lower_arm'],
+    16: ['right_lower_arm'],
+    17: ['left_wrist_pinky'],
+    18: ['right_wrist_pinky'],
+    19: ['left_wrist_index'],
+    20: ['right_wrist_index'],
+    23: ['hip_width'],
+    24: ['hip_width'],
+}
+
 
 class FrameMetricsDialog(QDialog):
     """
@@ -754,10 +772,12 @@ class FrameMetricsDialog(QDialog):
         joints = _JOINT_GROUPS.get((side, part_name), [])
         joint_anomaly_detail = self._rec.get('joint_anomaly_detail') or []
         group_thresholds = self._group_thresholds or self._rec.get('joint_group_thresholds') or {}
+        bone_anomaly = self._rec.get('bone_anomaly') or {}
+        bone_ratios  = self._rec.get('bone_ratios')  or {}
 
         popup = QDialog(self)
         popup.setWindowTitle(f'{part_name} — {t("joint_confidence_title")}')
-        popup.setMinimumWidth(380)
+        popup.setMinimumWidth(430)
         popup.setStyleSheet(
             'QDialog { background: #1e293b; } QLabel { background: transparent; }'
         )
@@ -787,6 +807,11 @@ class FrameMetricsDialog(QDialog):
             thresholds_lbl.setStyleSheet('color: #94a3b8; font-size: 11px;')
             layout.addWidget(thresholds_lbl)
 
+        bone_th_lbl = QLabel(t('joint_confidence_bone_threshold').format(
+            lo=BONE_RATIO_LOW, hi=BONE_RATIO_HIGH))
+        bone_th_lbl.setStyleSheet('color: #94a3b8; font-size: 11px;')
+        layout.addWidget(bone_th_lbl)
+
         # Header row
         header_row = QHBoxLayout()
         header_items = [
@@ -794,11 +819,13 @@ class FrameMetricsDialog(QDialog):
             (t('joint_confidence_confidence'), 2),
             (t('joint_confidence_anomaly'), 3),
             (t('joint_confidence_speed_ratio'), 2),
+            (t('joint_confidence_bone_ratio'), 2),
         ]
         for txt, stretch in header_items:
             h = QLabel(txt)
             h.setStyleSheet('color: #64748b; font-size: 10px;')
-            if txt in (t('joint_confidence_confidence'), t('joint_confidence_speed_ratio'), t('joint_confidence_anomaly')):
+            if txt in (t('joint_confidence_confidence'), t('joint_confidence_speed_ratio'),
+                       t('joint_confidence_anomaly'), t('joint_confidence_bone_ratio')):
                 h.setAlignment(Qt.AlignmentFlag.AlignRight)
             header_row.addWidget(h, stretch)
         layout.addLayout(header_row)
@@ -866,6 +893,23 @@ class FrameMetricsDialog(QDialog):
                 sr_text = f'{sr:.3f}' if sr is not None else t('joint_confidence_none')
                 sr_color = '#fb923c' if sr is not None else '#94a3b8'
 
+            # ── Bone ratio ──────────────────────────────────────────────
+            affecting_bones = _JOINT_TO_AFFECTING_BONES.get(idx, [])
+            br_parts = []
+            br_is_abnormal = False
+            for b in affecting_bones:
+                ratio = bone_ratios.get(b)
+                if ratio is not None:
+                    br_parts.append(f'{ratio:.3f}')
+                    if b in bone_anomaly:
+                        br_is_abnormal = True
+            if br_parts:
+                br_text  = ', '.join(br_parts)
+                br_color = '#bef264' if br_is_abnormal else '#4ade80'  # 黃綠=異常 綠=正常
+            else:
+                br_text  = '—'
+                br_color = '#475569'
+
             row = QHBoxLayout()
             name_lbl = QLabel(f'[{idx:2d}] {name}')
             name_lbl.setStyleSheet(
@@ -886,11 +930,17 @@ class FrameMetricsDialog(QDialog):
                 f'color: {sr_color}; font-size: 12px; font-family: Consolas, monospace;'
             )
             sr_lbl.setAlignment(Qt.AlignmentFlag.AlignRight)
+            br_lbl = QLabel(br_text)
+            br_lbl.setStyleSheet(
+                f'color: {br_color}; font-size: 12px; font-family: Consolas, monospace;'
+            )
+            br_lbl.setAlignment(Qt.AlignmentFlag.AlignRight)
 
             row.addWidget(name_lbl, 3)
             row.addWidget(conf_lbl, 2)
             row.addWidget(reason_lbl, 3)
             row.addWidget(sr_lbl, 2)
+            row.addWidget(br_lbl, 2)
             layout.addLayout(row)
 
         close = QPushButton(t('joint_confidence_close'))
@@ -916,7 +966,7 @@ class FrameMetricsDialog(QDialog):
             lms = native.get('landmarks_2d', [])
             if idx < len(lms) and len(lms[idx]) >= 3:
                 return float(lms[idx][2])
-        if backend in ('RTMW2D', 'RTMW3D'):
+        if backend == 'RTMW2D':
             rtmw_idx = RTMW_TO_MEDIAPIPE.get(idx)
             if rtmw_idx is not None:
                 scores_list = native.get('scores', [])

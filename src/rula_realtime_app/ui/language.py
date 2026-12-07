@@ -272,6 +272,14 @@ TRANSLATIONS = {
         'en': 'bone_length',
         'zh_TW': '骨長異常'
     },
+    'joint_confidence_bone_ratio': {
+        'en': 'Bone Ratio',
+        'zh_TW': '骨段比'
+    },
+    'joint_confidence_bone_threshold': {
+        'en': 'Bone threshold: {lo}~{hi}',
+        'zh_TW': '骨段門檻: {lo}~{hi}'
+    },
     'joint_group_trunk': {
         'en': 'trunk',
         'zh_TW': '軀幹'
@@ -733,10 +741,6 @@ TRANSLATIONS = {
         'en': 'MediaPipe',
         'zh_TW': 'MediaPipe'
     },
-    'source_rtmw3d_webcam': {
-        'en': 'RTMW3D',
-        'zh_TW': 'RTMW3D'
-    },
     'source_rtmw2d_webcam': {
         'en': 'RTMPoseW 2D',
         'zh_TW': 'RTMPoseW 2D'
@@ -1190,19 +1194,25 @@ TRANSLATIONS = {
     },
     'result_stat_title':    {'en': 'Summary',        'zh_TW': '分析總覽'},
     'result_stat_total':    {'en': 'Total Frames',   'zh_TW': '總幀數'},
-    'result_stat_valid':    {'en': 'Valid Frames',   'zh_TW': '有效幀'},
-    'result_stat_invalid':  {'en': 'Invalid Frames', 'zh_TW': '無效幀'},
+    'result_stat_valid':          {'en': 'Valid Frames',        'zh_TW': '有效幀'},
+    'result_stat_kpt_unreliable': {'en': 'Joint Unreliable', 'zh_TW': '關節不可靠幀'},
+    'result_stat_no_pose':        {'en': 'No Pose Detected',    'zh_TW': '無骨架幀'},
     'result_stat_duration': {'en': 'Duration',       'zh_TW': '影片長度'},
     'result_stat_analysis_duration': {'en': 'Analysis Time', 'zh_TW': '分析時長'},
     'result_stat_speed_anomaly': {'en': 'Speed Hint', 'zh_TW': '速度提示'},
     'result_stat_max':      {'en': 'Max Score',      'zh_TW': '最高分'},
     'result_stat_avg':      {'en': 'Avg Score',      'zh_TW': '平均分'},
     'result_stat_anom':     {'en': 'Anomaly Frames', 'zh_TW': '異常幀數'},
-    'result_stat_interp_count': {'en': 'Interp Points', 'zh_TW': '補點總數'},
-    'result_stat_interp_rate':  {'en': 'Interp Rate',   'zh_TW': '補點率'},
-    'result_stat_orig_avg':     {'en': 'Orig Avg',      'zh_TW': '原始平均'},
-    'result_stat_interp_avg':   {'en': 'Interp Avg',    'zh_TW': '補點平均'},
-    'result_stat_interp_delta': {'en': 'Δ Avg',         'zh_TW': 'Δ 平均'},
+    'result_stat_coverage': {'en': 'Coverage',       'zh_TW': '可分析覆蓋率'},
+    'result_metrics_chosen_side': {'en': 'Chosen Side', 'zh_TW': '採用側'},
+    'side_left':  {'en': 'Left',  'zh_TW': '左側'},
+    'side_right': {'en': 'Right', 'zh_TW': '右側'},
+    'result_stat_coverage_orig':        {'en': 'Coverage (Orig)',            'zh_TW': '覆蓋率（補點前）'},
+    'result_stat_coverage_interp':      {'en': 'Coverage (Interp)',           'zh_TW': '覆蓋率（補點後）'},
+    'result_stat_recovered':            {'en': 'Recovered Frames',            'zh_TW': '回復幀數'},
+    'result_stat_kpt_unreliable_orig':  {'en': 'Joint Unreliable (Orig)',     'zh_TW': '關節不可靠幀（補點前）'},
+    'result_stat_kpt_unreliable_interp':{'en': 'Joint Unreliable (Interp)',   'zh_TW': '關節不可靠幀（補點後）'},
+    'result_interp_section_title':      {'en': 'Interpolation Comparison',    'zh_TW': '補點比較'},
     'result_interp_checkbox':   {'en': 'Show interpolated joints', 'zh_TW': '顯示補點'},
     'frame_metrics_before_interp': {'en': 'Before', 'zh_TW': '補點前'},
     'frame_metrics_after_interp':  {'en': 'After',  'zh_TW': '補點後'},
